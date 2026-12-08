@@ -1,32 +1,34 @@
 using LibraryManagementSystem.Forms;
 using LibraryManagementSystem.Services;
 
-namespace LibraryManagementSystem
+namespace LibraryManagementSystem;
+
+public partial class Form1 : Form
 {
-    public partial class Form1 : Form
+    private readonly LibraryService libraryService = new();
+
+    public Form1()
     {
-        private readonly LibraryService libraryService = new();
+        InitializeComponent();
+        Shown += StartApplication;
+    }
 
-        public Form1()
+    private void StartApplication(object? sender, EventArgs e)
+    {
+        Hide();
+
+        while (true)
         {
-            InitializeComponent();
-            Shown += StartApplication;
-        }
-
-        private void StartApplication(object? sender, EventArgs e)
-        {
-            Hide();
-
             using var login = new LoginForm(libraryService);
             if (login.ShowDialog() != DialogResult.OK)
-            {
-                Close();
-                return;
-            }
+                break;
 
-            using var main = new MainForm(libraryService, login.UserRole);
+            using var main = new MainForm(libraryService);
             main.ShowDialog();
-            Close();
+            if (!main.LoggedOut)
+                break;
         }
+
+        Close();
     }
 }

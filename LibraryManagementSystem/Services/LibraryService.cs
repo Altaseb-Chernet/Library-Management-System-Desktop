@@ -1,106 +1,187 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 using LibraryManagementSystem.Models;
 
 namespace LibraryManagementSystem.Services;
 
 public sealed class LibraryService
 {
-    private int nextBookId = 4;
-    private int nextMemberId = 4;
-    private int nextLoanId = 3;
-    private int nextStaffId = 3;
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
-    public List<Book> Books { get; } =
-    [
-        new Book { Id = 1, Title = "The Hobbit", Author = "J.R.R. Tolkien" },
-        new Book { Id = 2, Title = "Clean Code", Author = "Robert C. Martin", IsAvailable = false },
-        new Book { Id = 3, Title = "Pride and Prejudice", Author = "Jane Austen" }
-    ];
-
-    public List<Member> Members { get; } =
-    [
-        new Member { Id = 1, Name = "Amina Yusuf", Phone = "555-0101" },
-        new Member { Id = 2, Name = "Daniel Smith", Phone = "555-0102" },
-        new Member { Id = 3, Name = "Sara Ahmed", Phone = "555-0103" }
-    ];
-
-    public List<Loan> Loans { get; } =
-    [
-        new Loan { Id = 1, BookId = 2, MemberId = 1, IssuedOn = DateTime.Today.AddDays(-4) },
-        new Loan { Id = 2, BookId = 3, MemberId = 3, IssuedOn = DateTime.Today.AddDays(-2), ReturnedOn = DateTime.Today.AddDays(-1) }
-    ];
-
-    public List<StaffMember> Staff { get; } =
-    [
-        new StaffMember { Id = 1, Username = "admin", Password = "admin123", Role = "Administrator" },
-        new StaffMember { Id = 2, Username = "librarian", Password = "library123", Role = "Librarian" }
-    ];
-
-    public StaffMember? ValidateLogin(string username, string password) =>
-        Staff.FirstOrDefault(x => x.Username.Equals(username, StringComparison.OrdinalIgnoreCase) && x.Password == password);
-
-    public Book AddBook(string title, string author)
+    private readonly HttpClient http = new()
     {
-        var book = new Book { Id = nextBookId++, Title = title.Trim(), Author = author.Trim() };
-        Books.Add(book);
-        return book;
+        BaseAddress = new Uri(
+            Environment.GetEnvironmentVariable("LIBRARY_API_URL")
+            ?? "http://localhost:5087/"),
+        Timeout = TimeSpan.FromSeconds(15)
+    };
+
+    public event Action? DataChanged;
+    public event Action<string>? StatusMessage;
+
+    public StaffMember? CurrentUser { get; private set; }
+    public string ApiBaseUrl => http.BaseAddress?.ToString() ?? "";
+
+    public List<Book> Books { get; private set; } = new();
+    public List<Member> Members { get; private set; } = new();
+    public List<Loan> Loans { get; private set; } = new();
+    public List<Reservation> Reservations { get; private set; } = new();
+    public List<StaffMember> Staff { get; private set; } = new();
+    public SummaryReport Summary { get; private set; } = new();
+    public List<MostBorrowedBook> MostBorrowed { get; private set; } = new();
+    public List<MonthlyLoanStat> MonthlyLoans { get; private set; } = new();
+    public LibrarySetting Settings { get; private set; } = new();
+
+    public Result Login(string username, string password)
+    {
+        try
+        {
+            var resp = http.PostAsJsonAsync("api/auth/login", new { username = username.Trim(), password })
+                           .GetAwaiter().GetResult();
+            var body = resp.Content.ReadFromJsonAsync<ApiResult<AuthPayload>>(JsonOpts)
+                           .GetAwaiter().GetResult();
+
+            if (!resp.IsSuccessStatusCode || body is null || !body.Ok || body.Data is null)
+                return new Result(false, body?.Message ?? "Invalid username or password.");
+
+            if (body.Data.Role.Equals("Member", StringComparison.OrdinalIgnoreCase))
+                return new Result(false, "Member accounts should sign in via the Web Portal.");
+
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body.Data.Token);
+            CurrentUser = new StaffMember
+            {
+                Username = body.Data.Username,
+                FullName = body.Data.FullName,
+                Role = body.Data.Role,
+                IsActive = true
+            };
+
+            SyncAll();
+            return new Result(true, body.Message);
+        }
+        catch (Exception ex)
+        {
+            return new Result(false, $"Cannot connect to API ({ApiBaseUrl}): {ex.Message}");
+        }
     }
 
-    public void DeleteBook(Book book)
+    public void Logout()
     {
-        if (Loans.Any(x => x.BookId == book.Id && !x.IsReturned))
-            throw new InvalidOperationException("A book on loan cannot be deleted.");
-        Books.Remove(book);
+        CurrentUser = null;
+        http.DefaultRequestHeaders.Authorization = null;
+        Books.Clear();
+        Members.Clear();
+        Loans.Clear();
+        Reservations.Clear();
+        Staff.Clear();
     }
 
-    public Member AddMember(string name, string phone)
+    public void SyncAll()
     {
-        var member = new Member { Id = nextMemberId++, Name = name.Trim(), Phone = phone.Trim() };
-        Members.Add(member);
-        return member;
+        if (CurrentUser is null) return;
+
+        Books = GetOrDefault<List<Book>>("api/books") ?? new();
+        Members = GetOrDefault<List<Member>>("api/members") ?? new();
+        Loans = GetOrDefault<List<Loan>>("api/loans") ?? new();
+        Reservations = GetOrDefault<List<Reservation>>("api/reservations") ?? new();
+        Summary = GetOrDefault<SummaryReport>("api/reports/summary") ?? new();
+        MostBorrowed = GetOrDefault<List<MostBorrowedBook>>("api/reports/most-borrowed?top=10") ?? new();
+        MonthlyLoans = GetOrDefault<List<MonthlyLoanStat>>("api/reports/monthly-loans?months=6") ?? new();
+        Settings = GetOrDefault<LibrarySetting>("api/users/settings") ?? new();
+
+        if (CurrentUser.Role.Equals("Administrator", StringComparison.OrdinalIgnoreCase))
+            Staff = GetOrDefault<List<StaffMember>>("api/users") ?? new();
+
+        DataChanged?.Invoke();
     }
 
-    public void DeleteMember(Member member)
+    // ---- Books ------------------------------------------------------------
+    public List<string> Categories() =>
+        Books.Select(b => b.Category).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct().OrderBy(c => c).ToList();
+
+    public Result AddBook(string title, string author, string isbn, string category, int totalCopies) =>
+        Mutate(HttpMethod.Post, "api/books", new { title, author, isbn, category, totalCopies });
+
+    public Result UpdateBook(int id, string title, string author, string isbn, string category, int totalCopies) =>
+        Mutate(HttpMethod.Put, $"api/books/{id}", new { title, author, isbn, category, totalCopies });
+
+    public Result DeleteBook(int id) =>
+        Mutate(HttpMethod.Delete, $"api/books/{id}");
+
+    // ---- Members ----------------------------------------------------------
+    public Result AddMember(string name, string email, string phone) =>
+        Mutate(HttpMethod.Post, "api/members", new { name, email, phone });
+
+    public Result UpdateMember(int id, string name, string email, string phone, bool isActive) =>
+        Mutate(HttpMethod.Put, $"api/members/{id}", new { name, email, phone, isActive });
+
+    public Result DeleteMember(int id) =>
+        Mutate(HttpMethod.Delete, $"api/members/{id}");
+
+    // ---- Loans ------------------------------------------------------------
+    public Result IssueLoan(int memberId, int bookId) =>
+        Mutate(HttpMethod.Post, "api/loans/issue", new { memberId, bookId });
+
+    public Result ReturnLoan(int loanId) =>
+        Mutate(HttpMethod.Post, $"api/loans/{loanId}/return");
+
+    public Result RenewLoan(int loanId) =>
+        Mutate(HttpMethod.Post, $"api/loans/{loanId}/renew");
+
+    public Result PayFine(int loanId) =>
+        Mutate(HttpMethod.Post, $"api/loans/{loanId}/pay-fine");
+
+    // ---- Reservations -----------------------------------------------------
+    public Result CancelReservation(int reservationId) =>
+        Mutate(HttpMethod.Post, $"api/reservations/{reservationId}/cancel");
+
+    // ---- Staff & Settings (Administrator) ---------------------------------
+    public Result AddStaff(string username, string password, string fullName, string role) =>
+        Mutate(HttpMethod.Post, "api/users", new { username, password, fullName, role });
+
+    public Result UpdateStaff(int id, string role, bool isActive) =>
+        Mutate(HttpMethod.Put, $"api/users/{id}", new { role, isActive });
+
+    public Result UpdateSettings(LibrarySetting setting) =>
+        Mutate(HttpMethod.Put, "api/users/settings", setting);
+
+    // ---- HTTP helpers -----------------------------------------------------
+    private Result Mutate(HttpMethod method, string url, object? payload = null)
     {
-        if (Loans.Any(x => x.MemberId == member.Id && !x.IsReturned))
-            throw new InvalidOperationException("A member with an active loan cannot be deleted.");
-        Members.Remove(member);
+        try
+        {
+            using var req = new HttpRequestMessage(method, url);
+            if (payload is not null) req.Content = JsonContent.Create(payload, options: JsonOpts);
+            using var resp = http.Send(req);
+            var body = resp.Content.ReadFromJsonAsync<ApiResult>(JsonOpts).GetAwaiter().GetResult();
+            var res = new Result(body?.Ok ?? resp.IsSuccessStatusCode, body?.Message ?? resp.ReasonPhrase ?? "Request failed.");
+            if (res.Ok)
+            {
+                StatusMessage?.Invoke(res.Message);
+                SyncAll();
+            }
+            return res;
+        }
+        catch (Exception ex)
+        {
+            return new Result(false, $"API error: {ex.Message}");
+        }
     }
 
-    public Loan IssueBook(Book book, Member member)
+    private T? GetOrDefault<T>(string url)
     {
-        if (!book.IsAvailable)
-            throw new InvalidOperationException("This book is already on loan.");
-
-        book.IsAvailable = false;
-        var loan = new Loan { Id = nextLoanId++, BookId = book.Id, MemberId = member.Id };
-        Loans.Add(loan);
-        return loan;
+        try
+        {
+            return http.GetFromJsonAsync<T>(url, JsonOpts).GetAwaiter().GetResult();
+        }
+        catch
+        {
+            return default;
+        }
     }
 
-    public void ReturnBook(Loan loan)
-    {
-        if (loan.IsReturned)
-            return;
-
-        loan.ReturnedOn = DateTime.Today;
-        var book = Books.First(x => x.Id == loan.BookId);
-        book.IsAvailable = true;
-    }
-
-    public StaffMember AddStaff(string username, string password, string role)
-    {
-        if (Staff.Any(x => x.Username.Equals(username.Trim(), StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException("That username already exists.");
-
-        var staff = new StaffMember { Id = nextStaffId++, Username = username.Trim(), Password = password, Role = role };
-        Staff.Add(staff);
-        return staff;
-    }
-
-    public void DeleteStaff(StaffMember staff)
-    {
-        if (staff.Role == "Administrator" && Staff.Count(x => x.Role == "Administrator") == 1)
-            throw new InvalidOperationException("The last administrator cannot be deleted.");
-        Staff.Remove(staff);
-    }
+    private sealed record ApiResult(bool Ok, string Message);
+    private sealed record ApiResult<T>(bool Ok, string Message, T? Data);
+    private sealed record AuthPayload(string Token, string Username, string FullName, string Role, int? MemberId);
 }

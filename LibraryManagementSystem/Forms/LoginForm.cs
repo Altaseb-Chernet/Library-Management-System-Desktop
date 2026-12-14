@@ -24,7 +24,7 @@ public partial class LoginForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(480, 430);
+        ClientSize = new Size(560, 500);
         BackColor = Theme.Surface;
         Font = new Font("Segoe UI", 9.5f);
 

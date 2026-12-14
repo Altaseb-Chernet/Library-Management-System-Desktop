@@ -1,27 +1,38 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
 using LibraryManagementSystem.Models;
 
 namespace LibraryManagementSystem.Services;
 
+/// <summary>
+/// Shared desktop state & event coordinator. Delegates HTTP calls to dedicated API services.
+/// </summary>
 public sealed class LibraryService
 {
-    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
+    private readonly LibraryApiClient api;
+    private readonly AuthApiService authApi;
+    private readonly BookApiService bookApi;
+    private readonly MemberApiService memberApi;
+    private readonly LoanApiService loanApi;
+    private readonly ReservationApiService reservationApi;
+    private readonly ReportApiService reportApi;
+    private readonly StaffApiService staffApi;
 
-    private readonly HttpClient http = new()
+    public LibraryService()
     {
-        BaseAddress = new Uri(
-            Environment.GetEnvironmentVariable("LIBRARY_API_URL")
-            ?? "http://localhost:5087/"),
-        Timeout = TimeSpan.FromSeconds(15)
-    };
+        api = new LibraryApiClient();
+        authApi = new AuthApiService(api);
+        bookApi = new BookApiService(api);
+        memberApi = new MemberApiService(api);
+        loanApi = new LoanApiService(api);
+        reservationApi = new ReservationApiService(api);
+        reportApi = new ReportApiService(api);
+        staffApi = new StaffApiService(api);
+    }
 
     public event Action? DataChanged;
     public event Action<string>? StatusMessage;
 
     public StaffMember? CurrentUser { get; private set; }
-    public string ApiBaseUrl => http.BaseAddress?.ToString() ?? "";
+    public string ApiBaseUrl => api.BaseUrl;
 
     public List<Book> Books { get; private set; } = new();
     public List<Member> Members { get; private set; } = new();
@@ -35,41 +46,18 @@ public sealed class LibraryService
 
     public Result Login(string username, string password)
     {
-        try
-        {
-            var resp = http.PostAsJsonAsync("api/auth/login", new { username = username.Trim(), password })
-                           .GetAwaiter().GetResult();
-            var body = resp.Content.ReadFromJsonAsync<ApiResult<AuthPayload>>(JsonOpts)
-                           .GetAwaiter().GetResult();
+        var (res, user) = authApi.Login(username, password);
+        if (!res.Ok || user is null) return res;
 
-            if (!resp.IsSuccessStatusCode || body is null || !body.Ok || body.Data is null)
-                return new Result(false, body?.Message ?? "Invalid username or password.");
-
-            if (body.Data.Role.Equals("Member", StringComparison.OrdinalIgnoreCase))
-                return new Result(false, "Member accounts should sign in via the Web Portal.");
-
-            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", body.Data.Token);
-            CurrentUser = new StaffMember
-            {
-                Username = body.Data.Username,
-                FullName = body.Data.FullName,
-                Role = body.Data.Role,
-                IsActive = true
-            };
-
-            SyncAll();
-            return new Result(true, body.Message);
-        }
-        catch (Exception ex)
-        {
-            return new Result(false, $"Cannot connect to API ({ApiBaseUrl}): {ex.Message}");
-        }
+        CurrentUser = user;
+        SyncAll();
+        return res;
     }
 
     public void Logout()
     {
         CurrentUser = null;
-        http.DefaultRequestHeaders.Authorization = null;
+        authApi.Logout();
         Books.Clear();
         Members.Clear();
         Loans.Clear();
@@ -81,17 +69,17 @@ public sealed class LibraryService
     {
         if (CurrentUser is null) return;
 
-        Books = GetOrDefault<List<Book>>("api/books") ?? new();
-        Members = GetOrDefault<List<Member>>("api/members") ?? new();
-        Loans = GetOrDefault<List<Loan>>("api/loans") ?? new();
-        Reservations = GetOrDefault<List<Reservation>>("api/reservations") ?? new();
-        Summary = GetOrDefault<SummaryReport>("api/reports/summary") ?? new();
-        MostBorrowed = GetOrDefault<List<MostBorrowedBook>>("api/reports/most-borrowed?top=10") ?? new();
-        MonthlyLoans = GetOrDefault<List<MonthlyLoanStat>>("api/reports/monthly-loans?months=6") ?? new();
-        Settings = GetOrDefault<LibrarySetting>("api/users/settings") ?? new();
+        Books = bookApi.GetAll();
+        Members = memberApi.GetAll();
+        Loans = loanApi.GetAll();
+        Reservations = reservationApi.GetAll();
+        Summary = reportApi.GetSummary();
+        MostBorrowed = reportApi.GetMostBorrowed();
+        MonthlyLoans = reportApi.GetMonthlyLoans();
+        Settings = staffApi.GetSettings();
 
         if (CurrentUser.Role.Equals("Administrator", StringComparison.OrdinalIgnoreCase))
-            Staff = GetOrDefault<List<StaffMember>>("api/users") ?? new();
+            Staff = staffApi.GetUsers();
 
         DataChanged?.Invoke();
     }
@@ -101,87 +89,58 @@ public sealed class LibraryService
         Books.Select(b => b.Category).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct().OrderBy(c => c).ToList();
 
     public Result AddBook(string title, string author, string isbn, string category, int totalCopies) =>
-        Mutate(HttpMethod.Post, "api/books", new { title, author, isbn, category, totalCopies });
+        Notify(bookApi.Add(title, author, isbn, category, totalCopies));
 
     public Result UpdateBook(int id, string title, string author, string isbn, string category, int totalCopies) =>
-        Mutate(HttpMethod.Put, $"api/books/{id}", new { title, author, isbn, category, totalCopies });
+        Notify(bookApi.Update(id, title, author, isbn, category, totalCopies));
 
     public Result DeleteBook(int id) =>
-        Mutate(HttpMethod.Delete, $"api/books/{id}");
+        Notify(bookApi.Delete(id));
 
     // ---- Members ----------------------------------------------------------
     public Result AddMember(string name, string email, string phone) =>
-        Mutate(HttpMethod.Post, "api/members", new { name, email, phone });
+        Notify(memberApi.Add(name, email, phone));
 
     public Result UpdateMember(int id, string name, string email, string phone, bool isActive) =>
-        Mutate(HttpMethod.Put, $"api/members/{id}", new { name, email, phone, isActive });
+        Notify(memberApi.Update(id, name, email, phone, isActive));
 
     public Result DeleteMember(int id) =>
-        Mutate(HttpMethod.Delete, $"api/members/{id}");
+        Notify(memberApi.Delete(id));
 
     // ---- Loans ------------------------------------------------------------
     public Result IssueLoan(int memberId, int bookId) =>
-        Mutate(HttpMethod.Post, "api/loans/issue", new { memberId, bookId });
+        Notify(loanApi.Issue(memberId, bookId));
 
     public Result ReturnLoan(int loanId) =>
-        Mutate(HttpMethod.Post, $"api/loans/{loanId}/return");
+        Notify(loanApi.Return(loanId));
 
     public Result RenewLoan(int loanId) =>
-        Mutate(HttpMethod.Post, $"api/loans/{loanId}/renew");
+        Notify(loanApi.Renew(loanId));
 
     public Result PayFine(int loanId) =>
-        Mutate(HttpMethod.Post, $"api/loans/{loanId}/pay-fine");
+        Notify(loanApi.PayFine(loanId));
 
     // ---- Reservations -----------------------------------------------------
     public Result CancelReservation(int reservationId) =>
-        Mutate(HttpMethod.Post, $"api/reservations/{reservationId}/cancel");
+        Notify(reservationApi.Cancel(reservationId));
 
     // ---- Staff & Settings (Administrator) ---------------------------------
     public Result AddStaff(string username, string password, string fullName, string role) =>
-        Mutate(HttpMethod.Post, "api/users", new { username, password, fullName, role });
+        Notify(staffApi.AddUser(username, password, fullName, role));
 
     public Result UpdateStaff(int id, string role, bool isActive) =>
-        Mutate(HttpMethod.Put, $"api/users/{id}", new { role, isActive });
+        Notify(staffApi.UpdateUser(id, role, isActive));
 
     public Result UpdateSettings(LibrarySetting setting) =>
-        Mutate(HttpMethod.Put, "api/users/settings", setting);
+        Notify(staffApi.UpdateSettings(setting));
 
-    // ---- HTTP helpers -----------------------------------------------------
-    private Result Mutate(HttpMethod method, string url, object? payload = null)
+    private Result Notify(Result res)
     {
-        try
+        if (res.Ok)
         {
-            using var req = new HttpRequestMessage(method, url);
-            if (payload is not null) req.Content = JsonContent.Create(payload, options: JsonOpts);
-            using var resp = http.Send(req);
-            var body = resp.Content.ReadFromJsonAsync<ApiResult>(JsonOpts).GetAwaiter().GetResult();
-            var res = new Result(body?.Ok ?? resp.IsSuccessStatusCode, body?.Message ?? resp.ReasonPhrase ?? "Request failed.");
-            if (res.Ok)
-            {
-                StatusMessage?.Invoke(res.Message);
-                SyncAll();
-            }
-            return res;
+            StatusMessage?.Invoke(res.Message);
+            SyncAll();
         }
-        catch (Exception ex)
-        {
-            return new Result(false, $"API error: {ex.Message}");
-        }
+        return res;
     }
-
-    private T? GetOrDefault<T>(string url)
-    {
-        try
-        {
-            return http.GetFromJsonAsync<T>(url, JsonOpts).GetAwaiter().GetResult();
-        }
-        catch
-        {
-            return default;
-        }
-    }
-
-    private sealed record ApiResult(bool Ok, string Message);
-    private sealed record ApiResult<T>(bool Ok, string Message, T? Data);
-    private sealed record AuthPayload(string Token, string Username, string FullName, string Role, int? MemberId);
 }

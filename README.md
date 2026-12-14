@@ -1,10 +1,10 @@
 # Library Management System
 
-Full-stack **Library Management System** (Group 11) built with a **5-layer Onion Architecture** ASP.NET Core Web API backed by **SQL Server**, serving both a **C# WinForms Desktop Application** (for librarians) and a **Next.js Web Application** (for members & administrators).
+Full-stack **Library Management System** (Group 11) built with a **5-layer Onion Architecture** ASP.NET Core Web API backed by **SQL Server**, currently serving a **modern C# WinForms Desktop Application** (for librarians and administrators), and ready to serve a **future Next.js Web Portal** (for members, librarians, and administrators).
 
 ## Architecture (Onion Architecture)
 
-All clients (Desktop & Web) communicate exclusively through the REST API (`src/Library.API`). Neither client accesses SQL Server directly.
+All clients (Desktop today, and the planned Next.js Web App in the future) communicate exclusively through the REST API (`src/Library.API`). Neither client accesses SQL Server directly.
 
 ```text
 LibraryManagementSystem/
@@ -33,10 +33,17 @@ LibraryManagementSystem/
 │       ├── appsettings.json         # SQL Server connection string & JwtSettings
 │       └── Program.cs
 │
-├── Forms/                           # C# WinForms Desktop UI (Login, Main, Home, Books, Members, Issue/Return, Reports)
-├── Models/                          # Desktop client models
-├── Services/                        # Desktop LibraryService (HttpClient -> Library.API)
-├── LibraryApp.csproj                # WinForms Desktop project
+├── LibraryManagementSystem/         # C# WinForms Desktop Application (Staff Portal)
+│   ├── Forms/                       # Theme, LoginForm, MainForm, HomeForm, BooksForm, MembersForm,
+│   │                                # IssueReturnForm, ReservationsForm, ReportsForm, StaffForm
+│   ├── Models/                      # Book, Member, Loan, StaffMember, Reservation, Report & Setting models
+│   ├── Services/                    # LibraryService (HttpClient + JWT -> Library.API)
+│   ├── Form1.cs                     # Application login/main loop launcher
+│   └── LibraryManagementSystem.csproj
+│
+├── Docs/                            # Project specification PDF & presentation guide
+├── SYSTEM_GUIDE.md                  # Full system walkthrough (Desktop + API + Future Web)
+├── UI_CONTROLS_GUIDE.md             # Desktop WinForms layout, Theme, and controls reference
 └── LibraryManagementSystem.slnx     # Solution file
 ```
 
@@ -49,27 +56,32 @@ Ensure SQL Server / LocalDB is available (`DefaultConnection` in `src/Library.AP
 dotnet run --project src/Library.API/Library.API.csproj
 ```
 - API base URL: `http://localhost:5087`
-- Swagger UI: `http://localhost:5087/swagger`
+- OpenAPI / Swagger UI: `http://localhost:5087/swagger`
 
 ### 2. Start the Windows Desktop App
 In a second terminal (while `Library.API` is running):
 
 ```powershell
-dotnet run --project LibraryApp.csproj
+dotnet run --project LibraryManagementSystem/LibraryManagementSystem.csproj
 ```
 *(Optional: set `LIBRARY_API_URL` if the API runs on a different URL.)*
 
 ### Demo Accounts
 | Role | Username | Password | Client |
 | :--- | :--- | :--- | :--- |
-| Administrator | `admin` | `admin123` | Desktop & Web |
-| Librarian | `librarian` | `lib123` | Desktop & Web |
-| Member | `abebe` | `member123` | Web Portal |
+| Administrator | `admin` | `admin123` | Desktop & Future Web |
+| Librarian | `librarian` | `lib123` | Desktop & Future Web |
+| Member | `abebe` | `member123` | Future Web Portal |
 
 ## Business Rules
-- **Loan duration**: 14 days (configurable in `LibrarySetting`)
+- **Loan duration**: 14 days (configurable by Admin in `Staff & Rules`)
 - **Max active loans per member**: 3
 - **Max renewals**: 1 (cannot renew overdue or returned loans)
 - **Overdue fine**: 2.00 Birr/day
 - **Issue guards**: Cannot issue to inactive members, members with overdue loans, or members with unpaid fines.
 - **Delete guards**: Cannot delete books with active loans or members with active loans / unpaid fines.
+
+## Future Roadmap: Next.js Web Portal
+The backend API (`src/Library.API`) is already prepared for the **Next.js / React** web application (CORS enabled for `http://localhost:3000`, JWT role-based endpoints, and `Reservation` + `Reports` endpoints ready):
+- **Member Portal** (`/login`, `/register`, `/catalogue`, `/account`): Search/filter books, reserve unavailable books, view active loans, due dates, and fines.
+- **Admin & Librarian Web Portal** (`/dashboard`, `/reports`, `/admin`): Monthly borrowing charts, overdue tables, user/role management, and library policy settings.

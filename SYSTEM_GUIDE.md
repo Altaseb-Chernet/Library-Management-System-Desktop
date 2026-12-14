@@ -1,215 +1,103 @@
 # Library Management System Guide
 
-## 1. What problem does this system solve?
+## 1. What Problem Does This System Solve?
 
-A small library needs a simple way to keep track of books, members, staff, and lending activity. This application puts those tasks in one Windows Forms window so staff do not need separate screens or paper lists for every action.
+Small and medium libraries often track books, members, loans, and fines in paper registers or loose spreadsheets, causing slow searches, forgotten overdue loans, and manual fine calculations.
 
-The project is a learning/sample system. It keeps data in memory while the application is open. It does not use a database or save changes to a file.
+This system replaces manual tracking with **one central SQL Server database** accessed through an **ASP.NET Core Web API (Onion Architecture)**:
+- **Current Desktop Client (`LibraryManagementSystem/`)**: A responsive Windows Forms application for **Librarians** and **Administrators** at the front desk.
+- **Future Web Client (Next.js)**: A planned browser portal for **Members** (to search, reserve, and view loans/fines) and **Administrators/Librarians** (to view dashboards, reports, and manage users) using the exact same REST API.
 
-## 2. How the application is organized
+---
 
-The application starts with `Form1`, which acts as a small startup launcher:
+## 2. How the System Is Organized
 
-1. It creates one `LibraryService` instance.
-2. It opens the login form.
-3. After a successful login, it opens `MainForm` and passes the same service instance and user role.
-4. All tabs use that same service, so an added book or returned loan is immediately visible in other tabs.
+### Backend (`src/` — 5-Layer Onion Architecture)
+1. **`Library.Domain`**: Pure POCO entities (`Book`, `Member`, `Loan`, `Reservation`, `AppUser`, `LibrarySetting`), `BaseEntity`, and enums (`UserRole`, `ReservationStatus`). Zero external dependencies.
+2. **`Library.Application`**: DTOs, `Result`/`Result<T>`, repository & external service interfaces, and business rules (`AuthService`, `BookService`, `MemberService`, `LoanService`, `ReservationService`, `ReportService`, `UserService`).
+3. **`Library.Persistence`**: `LibraryDbContext` (EF Core + SQL Server), `DbSeeder` (auto-creates and seeds `LibraryManagementDb`), repositories, and `UnitOfWork`.
+4. **`Library.Infrastructure`**: `PasswordHasher` (PBKDF2), `JwtTokenService` (JWT Bearer tokens), and `ConsoleEmailNotificationService`.
+5. **`Library.API`**: REST Controllers (`Auth`, `Books`, `Members`, `Loans`, `Reservations`, `Reports`, `Users`), JWT authentication, CORS (`http://localhost:3000`), and Swagger UI.
 
-The important folders are:
+### Desktop Application (`LibraryManagementSystem/`)
+- **`Form1.cs`**: Startup launcher that runs the `LoginForm` → `MainForm` loop (re-opening `LoginForm` when the user signs out).
+- **`Services/LibraryService.cs`**: `HttpClient` + JWT Bearer client that communicates with `Library.API`, caches synced data, and fires `DataChanged` and `StatusMessage` events so all open screens update automatically.
+- **`Models/`**: Client-side models (`Book`, `Member`, `Loan`, `StaffMember`, `Reservation`, `SummaryReport`, `MostBorrowedBook`, `MonthlyLoanStat`, `LibrarySetting`, `Result`).
+- **`Forms/`**: Programmatic, responsive WinForms screens styled via `Theme.cs`.
 
-- `Models` - simple data classes such as `Book`, `Member`, `Loan`, and `StaffMember`.
-- `Services` - application rules and in-memory sample data.
-- `Forms` - the visible Windows Forms pages and their designer layouts.
+---
 
-## 3. Login and roles
+## 3. Login and Roles
 
-The login form checks the username and password using `LibraryService.ValidateLogin`.
+`LoginForm` sends credentials to `POST /api/auth/login`. The API verifies the PBKDF2 password hash in SQL Server and returns a signed JWT token.
 
-| Role | Username | Password |
-| --- | --- | --- |
-| Administrator | `admin` | `admin123` |
-| Librarian | `librarian` | `library123` |
+| Role | Username | Password | Allowed Client |
+| :--- | :--- | :--- | :--- |
+| Administrator | `admin` | `admin123` | Desktop & Future Web |
+| Librarian | `librarian` | `lib123` | Desktop & Future Web |
+| Member | `abebe` | `member123` | Future Web Portal only |
 
-### Librarian responsibility
+*(Desktop `LibraryService.Login` blocks `Member` accounts and directs them to the Web Portal.)*
 
-A librarian can:
+### Librarian Responsibilities
+- Manage books (add, update, delete, search, filter by category).
+- Register, update, and delete members.
+- Issue, return, renew loans, and collect overdue fines.
+- View and cancel web reservations.
+- View the Home KPI dashboard and Reports tabs.
 
-- Add, edit, and delete books.
-- Add, edit, and delete members.
-- Issue an available book to a member.
-- Return a selected loan.
-- View the Home, Books, Members, Issue / Return, and Reports tabs.
+### Administrator Responsibilities
+- Everything a Librarian can do, plus:
+- Access **Staff & Rules** (`StaffForm`) to create users, change roles/active status, and configure library policy settings (`LoanDays`, `MaxLoansPerMember`, `MaxRenewals`, `FinePerDay`).
 
-### Administrator responsibility
+---
 
-An administrator can do everything a librarian can do, and can also:
+## 4. MainForm Shell & Navigation
 
-- Add, edit, and delete staff accounts.
-- Choose whether a new staff account is an Administrator or Librarian.
-- View staff and library summary reports.
+`MainForm` uses a modern sidebar layout:
+- **Left Sidebar (`220px`)**: `Library Desk` brand, navigation buttons (`Home`, `Books`, `Members`, `Issue / Return`, `Reservations`, `Reports`, and `Staff & Rules` for Administrators), plus `Refresh` and `Sign Out` buttons.
+- **Top Header (`56px`)**: Displays the current page title on the left and the logged-in user's name and role on the right.
+- **Center Workspace (`contentHost`)**: Hosts the active child `Form` (`TopLevel = false`, `FormBorderStyle = None`, `Dock = Fill`).
+- **Bottom Status Bar (`StatusStrip`)**: Shows real-time feedback messages from `LibraryService.StatusMessage`.
 
-The Staff tab is only added to the main window when the logged-in role is `Administrator`.
+---
 
-## 4. MainForm and the GroupBox layout
+## 5. Desktop Screens Explained
 
-`MainForm` is the main shell of the application. It has three important controls:
+### Home (`HomeForm`)
+- **6 KPI Cards** in a responsive 3×2 grid: `Total Books`, `Total Members`, `Active Loans`, `Overdue Loans`, `Unpaid Fines (Birr)`, and `Pending Reservations`.
+- **Overdue Loan Alerts**: Lists overdue loans with member, book, due date, days late, and fine.
+- **Most Borrowed Books**: Ranks the most popular titles.
 
-- `headerLabel` - the blue title area at the top. It also shows the current role.
-- `tabs` - the `TabControl` across the top. Each tab represents one responsibility.
-- `pageGroup` - the `Workspace` `GroupBox` below the tabs.
+### Books (`BooksForm`)
+- **Left (`62%`)**: Search by title, author, or ISBN + category dropdown + `Reset` + Books `DataGridView` (`Avail / Total` color-coded green/red).
+- **Right (`38%`)**: Entry form (`Title`, `Author`, `ISBN`, `Category`, `Total Copies`) with `Add Book`, `Update`, `Delete`, and `Clear Form`. Input fields start empty on open and populate when clicking a row (`CellClick`).
+- **Rules**: Unique ISBN; cannot reduce total copies below currently loaned copies; cannot delete books with active loans.
 
-The other forms are hosted inside `pageGroup`. When a tab is selected, `ShowPage`:
+### Members (`MembersForm`)
+- **Left (`62%`)**: Search by code (`M-001`), name, email, or phone; grid showing active loan counts and `Active`/`Inactive` status.
+- **Right (`38%`)**: Form (`Full Name`, `Email`, `Phone`, `Active Member Account`) with `Register`, `Update`, `Delete`, and `Clear Form`. Starts empty on open.
+- **Rules**: Unique email; cannot delete members with active loans or unpaid fines.
 
-1. Removes the previous page from the GroupBox.
-2. Sets the selected form to `TopLevel = false`.
-3. Removes its border.
-4. Docks it to fill the GroupBox.
-5. Shows it inside the main window.
+### Issue / Return (`IssueReturnForm`)
+- **Smart Issue Card**: Dropdowns for active members and available books, plus a live eligibility hint that checks active loan limits, overdue books, unpaid fines, and pending web reservations before issuing.
+- **Action Bar**: Status filter (`All`, `Active`, `Overdue`, `Returned`) + `Return Selected`, `Renew Selected`, and `Collect Fine`.
+- **Loans Grid**: Color-coded status (`Overdue` red, `Active` blue, `Returned` green) and fine details.
 
-This solves the problem of many separate windows and gives the application one consistent workspace.
+### Reservations (`ReservationsForm`)
+- Displays book reservations (ready for the future Next.js Member Portal), filterable by `All`, `Pending`, `Fulfilled`, and `Cancelled`, with a `Cancel Selected Reservation` action.
 
-## 5. Explanation of every tab
+### Reports (`ReportsForm`)
+- Summary banner + 4 tabs: `Overdue Loans`, `Most Borrowed Books`, `Unpaid Fines`, and `Monthly Loan Stats`.
 
-### Home
+### Staff & Rules (`StaffForm` — Administrator Only)
+- **Left (`60%`)**: System users grid (`ID`, `Username`, `Full Name`, `Role`, `Status`).
+- **Right (`40%`)**: Create/Update User (`Username`, `Full Name`, `Password`, `Role`, `Account Active`) and **Library Policy Settings** (`Loan Duration`, `Max Loans Per Member`, `Max Renewals`, `Overdue Fine Per Day`).
 
-`HomeForm` is the starting page. It gives a quick summary:
+---
 
-- Total books.
-- Total members.
-- Current active loans.
+## 6. Future Next.js Web Application (Planned)
 
-The values come from the shared service, so the numbers change when records are added or loans are returned.
-
-### Books
-
-`BooksForm` manages the book catalogue.
-
-The grid displays:
-
-- Book ID.
-- Title.
-- Author.
-- Availability status.
-
-The Book details GroupBox contains the title and author fields and the Add, Edit, and Delete buttons.
-
-Rules:
-
-- Add creates a new book in memory.
-- Edit changes the selected book.
-- Delete removes the selected book.
-- A book with an active loan cannot be deleted.
-
-### Members
-
-`MembersForm` manages people who borrow books.
-
-The grid displays:
-
-- Member ID.
-- Name.
-- Phone.
-- Number of active books.
-
-The Member details GroupBox contains the name and phone fields and the Add, Edit, and Delete buttons.
-
-Rules:
-
-- Add creates a new member.
-- Edit changes the selected member.
-- Delete removes the selected member.
-- A member with an active loan cannot be deleted.
-
-### Issue / Return
-
-`IssueReturnForm` manages lending activity.
-
-The action GroupBox contains:
-
-- A member selector.
-- An available-book selector.
-- An Issue book button.
-- A Return selected button.
-- A small status message.
-
-The loan history grid displays:
-
-- Loan ID.
-- Book.
-- Member.
-- Issue date.
-- Return date or `Active`.
-
-When a book is issued, the service marks it unavailable and creates a `Loan`. When a loan is returned, the service stores the return date and makes the book available again.
-
-### Staff
-
-`StaffForm` is an administrator-only page.
-
-The grid displays staff IDs, usernames, and roles. The Staff details GroupBox contains username, password, role, and Add, Edit, and Delete buttons.
-
-Rules:
-
-- Usernames must be unique when adding staff.
-- The last administrator cannot be deleted.
-- Staff changes are kept in memory only.
-
-### Reports
-
-`ReportsForm` gives a simple live summary of:
-
-- Total books.
-- Books currently on loan.
-- Registered members.
-- Overdue books.
-
-It is a summary page, not a separate data store. Its values are calculated from the shared service.
-
-## 6. Models
-
-### `Book`
-
-Stores the book ID, title, author, and `IsAvailable` state.
-
-### `Member`
-
-Stores the member ID, name, and phone number.
-
-### `Loan`
-
-Connects one book to one member. It stores the issue date and optional return date. The `IsReturned` property indicates whether the loan is complete.
-
-### `StaffMember`
-
-Stores a username, password, ID, and role. This is intentionally simple for a learning project and is not secure enough for production authentication.
-
-## 7. LibraryService
-
-`LibraryService` is the application’s in-memory service layer. It owns the lists of books, members, loans, and staff.
-
-It is responsible for:
-
-- Loading sample records.
-- Validating login credentials.
-- Adding and deleting books.
-- Adding and deleting members.
-- Issuing and returning loans.
-- Adding and deleting staff.
-- Protecting basic rules such as blocking deletion of a book on loan.
-
-Keeping these rules in the service prevents each form from implementing its own version of the same business logic.
-
-## 8. Designer support
-
-Each form has a `.cs` file and a `.Designer.cs` file:
-
-- The `.cs` file contains behavior such as button clicks and service calls.
-- The `.Designer.cs` file contains controls, sizes, locations, fonts, and layout.
-
-The controls are declared in the Designer files so Visual Studio can open each form in Design view. You can select and resize the GroupBoxes, labels, grids, text boxes, buttons, and tabs manually.
-
-Each form also has a parameterless constructor for Visual Studio Designer support. The running application uses the constructor that receives the shared `LibraryService`.
-
-## 9. Current limitation
-
-Closing the application clears all changes because the data is held only in lists in memory. A future version could replace `LibraryService` with a database or JSON repository without changing the general form responsibilities.
+Because all business logic and SQL Server access live in `Library.API`, adding the **Next.js** web frontend requires no database changes:
+1. **Member Portal**: Login/Register (`/api/auth/login`, `/api/auth/register`), Browse & Search Catalogue (`/api/books`), Reserve Unavailable Books (`/api/reservations`), View Own Loans & Fines (`/api/loans`).
+2. **Admin & Librarian Web Portal**: Dashboard KPIs & Charts (`/api/reports/summary`, `/api/reports/monthly-loans`, `/api/reports/most-borrowed`), User & Policy Management (`/api/users`, `/api/users/settings`).

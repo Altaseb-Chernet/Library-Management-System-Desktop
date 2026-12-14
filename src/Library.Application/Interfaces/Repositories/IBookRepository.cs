@@ -2,10 +2,6 @@ using Library.Domain.Entities;
 
 namespace Library.Application.Interfaces.Repositories;
 
-using Library.Domain.Entities;
-
-namespace Library.Application.Interfaces.Repositories;
-
 public interface IBookRepository
 {
     Task<Book?> GetByIdAsync(int id, CancellationToken ct = default);

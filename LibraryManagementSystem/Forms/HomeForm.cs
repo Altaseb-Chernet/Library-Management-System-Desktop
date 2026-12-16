@@ -4,23 +4,22 @@ namespace LibraryManagementSystem.Forms;
 
 public partial class HomeForm : Form
 {
-    private readonly LibraryService libraryService;
-    private readonly Label lblTotalBooks;
-    private readonly Label lblTotalMembers;
-    private readonly Label lblActiveLoans;
-    private readonly Label lblOverdueLoans;
-    private readonly Label lblUnpaidFines;
-    private readonly Label lblPendingRes;
-    private readonly DataGridView overdueGrid;
-    private readonly DataGridView popularGrid;
+    private LibraryService libraryService;
+    private Label lblTotalBooks;
+    private Label lblTotalMembers;
+    private Label lblActiveLoans;
+    private Label lblOverdueLoans;
+    private Label lblUnpaidFines;
+    private Label lblPendingRes;
+    private DataGridView overdueGrid;
+    private DataGridView popularGrid;
 
     public HomeForm() : this(new LibraryService()) { }
 
     public HomeForm(LibraryService service)
     {
         libraryService = service;
-        BackColor = Theme.Surface;
-        Font = new Font("Segoe UI", 9.5f);
+        InitializeComponent();
 
         var root = new TableLayoutPanel
         {

@@ -2,17 +2,18 @@ using LibraryManagementSystem.Services;
 
 namespace LibraryManagementSystem.Forms;
 
-public class ReservationsForm : Form
+public partial class ReservationsForm : Form
 {
-    private readonly LibraryService libraryService;
-    private readonly ComboBox cmbStatus;
-    private readonly DataGridView grid;
+    private LibraryService libraryService;
+    private ComboBox cmbStatus;
+    private DataGridView grid;
+
+    public ReservationsForm() : this(new LibraryService()) { }
 
     public ReservationsForm(LibraryService service)
     {
         libraryService = service;
-        BackColor = Theme.Surface;
-        Font = new Font("Segoe UI", 9.5f);
+        InitializeComponent();
 
         var root = new TableLayoutPanel
         {

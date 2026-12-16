@@ -4,14 +4,14 @@ namespace LibraryManagementSystem.Forms;
 
 public partial class MembersForm : Form
 {
-    private readonly LibraryService libraryService;
-    private readonly TextBox txtSearch;
-    private readonly DataGridView grid;
-    private readonly TextBox txtName;
-    private readonly TextBox txtEmail;
-    private readonly TextBox txtPhone;
-    private readonly CheckBox chkActive;
-    private readonly Label lblFormMsg;
+    private LibraryService libraryService;
+    private TextBox txtSearch;
+    private DataGridView grid;
+    private TextBox txtName;
+    private TextBox txtEmail;
+    private TextBox txtPhone;
+    private CheckBox chkActive;
+    private Label lblFormMsg;
     private int? selectedMemberId;
     private bool isLoadingGrid;
 
@@ -20,8 +20,7 @@ public partial class MembersForm : Form
     public MembersForm(LibraryService service)
     {
         libraryService = service;
-        BackColor = Theme.Surface;
-        Font = new Font("Segoe UI", 9.5f);
+        InitializeComponent();
 
         var split = new TableLayoutPanel
         {

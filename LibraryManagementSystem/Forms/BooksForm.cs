@@ -4,16 +4,16 @@ namespace LibraryManagementSystem.Forms;
 
 public partial class BooksForm : Form
 {
-    private readonly LibraryService libraryService;
-    private readonly TextBox txtSearch;
-    private readonly ComboBox cmbCategory;
-    private readonly DataGridView grid;
-    private readonly TextBox txtTitle;
-    private readonly TextBox txtAuthor;
-    private readonly TextBox txtIsbn;
-    private readonly ComboBox cmbEditCategory;
-    private readonly NumericUpDown numCopies;
-    private readonly Label lblFormMsg;
+    private LibraryService libraryService;
+    private TextBox txtSearch;
+    private ComboBox cmbCategory;
+    private DataGridView grid;
+    private TextBox txtTitle;
+    private TextBox txtAuthor;
+    private TextBox txtIsbn;
+    private ComboBox cmbEditCategory;
+    private NumericUpDown numCopies;
+    private Label lblFormMsg;
     private int? selectedBookId;
     private bool isLoadingGrid;
 
@@ -22,7 +22,7 @@ public partial class BooksForm : Form
     public BooksForm(LibraryService service)
     {
         libraryService = service;
-        BackColor = Theme.Surface;
+        InitializeComponent();
         Font = new Font("Segoe UI", 9.5f);
 
         var split = new TableLayoutPanel

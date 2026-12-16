@@ -5,20 +5,19 @@ namespace LibraryManagementSystem.Forms;
 
 public partial class IssueReturnForm : Form
 {
-    private readonly LibraryService libraryService;
-    private readonly ComboBox cmbMember;
-    private readonly ComboBox cmbBook;
-    private readonly Label lblSmartHint;
-    private readonly ComboBox cmbFilter;
-    private readonly DataGridView grid;
+    private LibraryService libraryService;
+    private ComboBox cmbMember;
+    private ComboBox cmbBook;
+    private Label lblSmartHint;
+    private ComboBox cmbFilter;
+    private DataGridView grid;
 
     public IssueReturnForm() : this(new LibraryService()) { }
 
     public IssueReturnForm(LibraryService service)
     {
         libraryService = service;
-        BackColor = Theme.Surface;
-        Font = new Font("Segoe UI", 9.5f);
+        InitializeComponent();
 
         var root = new TableLayoutPanel
         {

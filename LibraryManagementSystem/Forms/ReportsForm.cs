@@ -4,20 +4,19 @@ namespace LibraryManagementSystem.Forms;
 
 public partial class ReportsForm : Form
 {
-    private readonly LibraryService libraryService;
-    private readonly Label lblBanner;
-    private readonly DataGridView overdueGrid;
-    private readonly DataGridView popularGrid;
-    private readonly DataGridView finesGrid;
-    private readonly DataGridView monthlyGrid;
+    private LibraryService libraryService;
+    private Label lblBanner;
+    private DataGridView overdueGrid;
+    private DataGridView popularGrid;
+    private DataGridView finesGrid;
+    private DataGridView monthlyGrid;
 
     public ReportsForm() : this(new LibraryService()) { }
 
     public ReportsForm(LibraryService service)
     {
         libraryService = service;
-        BackColor = Theme.Surface;
-        Font = new Font("Segoe UI", 9.5f);
+        InitializeComponent();
 
         var root = new TableLayoutPanel
         {

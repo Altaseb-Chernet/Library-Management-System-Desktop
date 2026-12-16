@@ -5,10 +5,6 @@ namespace LibraryManagementSystem.Forms;
 public partial class LoginForm : Form
 {
     private readonly LibraryService libraryService;
-    private readonly TextBox txtUsername;
-    private readonly TextBox txtPassword;
-    private readonly Label lblStatus;
-    private readonly Button btnSignIn;
 
     public string UserRole => libraryService.CurrentUser?.Role ?? string.Empty;
 
@@ -17,114 +13,50 @@ public partial class LoginForm : Form
     public LoginForm(LibraryService service)
     {
         libraryService = service;
+        InitializeComponent();
 
-        Text = "Library Management System - Sign In";
-        StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(560, 500);
+        // Apply theme
         BackColor = Theme.Surface;
         Font = new Font("Segoe UI", 9.5f);
-
-        var root = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Theme.Surface,
-            Padding = new Padding(24)
-        };
-
-        var card = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Theme.CardBg,
-            Padding = new Padding(26, 22, 26, 22)
-        };
+        root.BackColor = Theme.Surface;
+        card.BackColor = Theme.CardBg;
         card.Paint += (_, e) =>
         {
             using var pen = new Pen(Theme.Border);
             e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
         };
 
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 9
-        };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Title
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Subtitle
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // User label
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // User box
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Pass label
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Pass box
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // Show pass
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // Status msg
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));  // Sign In button
+        // Apply styling from Theme helpers
+        lblTitle.ForeColor = Theme.SidebarBg;
+        lblUserLabel.Text = "Username";
+        lblUserLabel.ForeColor = Theme.TextDark;
+        lblPassLabel.Text = "Password";
+        lblPassLabel.ForeColor = Theme.TextDark;
 
-        var lblTitle = new Label
-        {
-            Text = "Library Management System",
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            Font = new Font("Segoe UI", 14f, FontStyle.Bold),
-            ForeColor = Theme.SidebarBg,
-            Margin = new Padding(0, 0, 0, 2)
-        };
-        var lblSub = new Label
-        {
-            Text = "Staff Portal",
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            Font = new Font("Segoe UI", 9.5f),
-            ForeColor = Theme.TextMuted,
-            Margin = new Padding(0, 0, 0, 14)
-        };
+        // Apply text box styling
+        txtUsername.BackColor = Color.FromArgb(243, 244, 246);
+        txtUsername.ForeColor = Theme.TextDark;
+        txtUsername.BorderStyle = BorderStyle.FixedSingle;
 
-        txtUsername = Theme.MakeTextBox("admin or librarian");
-        txtPassword = Theme.MakeTextBox("Password");
+        txtPassword.BackColor = Color.FromArgb(243, 244, 246);
+        txtPassword.ForeColor = Theme.TextDark;
+        txtPassword.BorderStyle = BorderStyle.FixedSingle;
         txtPassword.UseSystemPasswordChar = true;
 
-        var chkShow = new CheckBox
-        {
-            Text = "Show password",
-            AutoSize = true,
-            ForeColor = Theme.TextMuted,
-            Margin = new Padding(0, 2, 0, 6)
-        };
+        // Show password checkbox
+        chkShow.ForeColor = Theme.TextMuted;
         chkShow.CheckedChanged += (_, _) => txtPassword.UseSystemPasswordChar = !chkShow.Checked;
 
-        lblStatus = new Label
-        {
-            Text = "",
-            Dock = DockStyle.Fill,
-            ForeColor = Theme.Danger,
-            Font = new Font("Segoe UI", 8.5f),
-            Margin = new Padding(0, 2, 0, 6)
-        };
+        // Status label styling
+        lblStatus.ForeColor = Theme.Danger;
 
-        btnSignIn = Theme.MakeButton("Sign In", Theme.Primary, Color.White, 40);
-        btnSignIn.Dock = DockStyle.Fill;
-        btnSignIn.Margin = new Padding(0);
+        // Sign in button styling
+        btnSignIn.BackColor = Theme.Primary;
+        btnSignIn.ForeColor = Color.White;
+        btnSignIn.FlatAppearance.MouseOverBackColor = Color.FromArgb(37, 99, 235);
         btnSignIn.Click += SignIn_Click;
 
         AcceptButton = btnSignIn;
-
-        layout.Controls.Add(lblTitle, 0, 0);
-        layout.Controls.Add(lblSub, 0, 1);
-        layout.Controls.Add(Theme.MakeFieldLabel("Username"), 0, 2);
-        layout.Controls.Add(txtUsername, 0, 3);
-        layout.Controls.Add(Theme.MakeFieldLabel("Password"), 0, 4);
-        layout.Controls.Add(txtPassword, 0, 5);
-        layout.Controls.Add(chkShow, 0, 6);
-        layout.Controls.Add(lblStatus, 0, 7);
-        layout.Controls.Add(btnSignIn, 0, 8);
-
-        card.Controls.Add(layout);
-        root.Controls.Add(card);
-        Controls.Add(root);
     }
 
     private void SignIn_Click(object? sender, EventArgs e)

@@ -5,18 +5,18 @@ namespace LibraryManagementSystem.Forms;
 
 public partial class StaffForm : Form
 {
-    private readonly LibraryService libraryService;
-    private readonly DataGridView grid;
-    private readonly TextBox txtUsername;
-    private readonly TextBox txtFullName;
-    private readonly TextBox txtPassword;
-    private readonly ComboBox cmbRole;
-    private readonly CheckBox chkActive;
-    private readonly NumericUpDown numLoanDays;
-    private readonly NumericUpDown numMaxLoans;
-    private readonly NumericUpDown numMaxRenewals;
-    private readonly NumericUpDown numFinePerDay;
-    private readonly Label lblMsg;
+    private LibraryService libraryService;
+    private DataGridView grid;
+    private TextBox txtUsername;
+    private TextBox txtFullName;
+    private TextBox txtPassword;
+    private ComboBox cmbRole;
+    private CheckBox chkActive;
+    private NumericUpDown numLoanDays;
+    private NumericUpDown numMaxLoans;
+    private NumericUpDown numMaxRenewals;
+    private NumericUpDown numFinePerDay;
+    private Label lblMsg;
     private int? selectedUserId;
     private bool isLoadingGrid;
 
@@ -25,8 +25,7 @@ public partial class StaffForm : Form
     public StaffForm(LibraryService service)
     {
         libraryService = service;
-        BackColor = Theme.Surface;
-        Font = new Font("Segoe UI", 9.5f);
+        InitializeComponent();
 
         var split = new TableLayoutPanel
         {
